@@ -10,4 +10,9 @@
 /captures
 .externalNativeBuild
 .cxx
+.idea/
+.vscode/
 local.properties
+.gradle/
+/build
+/.gradle-home

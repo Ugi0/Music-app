@@ -1,183 +1,163 @@
 package com.tsevaj.musicapp.utils;
 
-import static com.tsevaj.musicapp.utils.enums.SortOption.*;
-
-import android.content.Context;
-import android.content.SharedPreferences;
-
-import androidx.fragment.app.Fragment;
-
-import com.tsevaj.musicapp.MainActivity;
 import com.tsevaj.musicapp.utils.data.MusicItem;
-import com.tsevaj.musicapp.utils.enums.SortOption;
+import com.tsevaj.musicapp.utils.enums.ReplayValues;
 
-import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Random;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
+/**
+ * The play queue: decides which song is played next/previous.
+ * <p>
+ * Songs are chosen from the "context" list (the list the user started playback from) or, when
+ * whole list mode is on, from the whole library. Songs added with "Add to queue" are played before
+ * continuing with the context list.
+ * <p>
+ * Has no Android dependencies so it can be unit tested on the JVM. Not thread safe, use from the
+ * main thread only.
+ */
 public class MusicList {
-    //Prev list is static so every instance we make of this class will have the same Prev values
-    //Although realistically we only want to have one instance of this class at a time
-    private static ArrayList<MusicItem> previousSongs = new ArrayList<>();
+    static final int MAX_HISTORY = 40;
 
-    private MainActivity main;
-    private ArrayList<MusicItem> songList;
+    private final Random random;
+    private final Deque<MusicItem> history = new ArrayDeque<>();
+    private final Deque<MusicItem> upNext = new ArrayDeque<>();
+    private List<MusicItem> contextList = new ArrayList<>();
+    private List<MusicItem> wholeList = new ArrayList<>();
+    private boolean useWholeList;
     private MusicItem current;
 
-    private final Random randomizer;
-
-    //private Context c;
-
-    private boolean wholeList;
-
-    //private String lastFilter = "";
-    //private String lastNameFilter = "";
-
-    public MusicList(MainActivity main, List<MusicItem> list) {
-        this.main = main;
-        this.songList = new ArrayList<>(list);
-        randomizer = new Random(Instant.now().toEpochMilli());
+    public MusicList(Random random) {
+        this.random = random;
     }
 
-    //public PrevNextList(Context c) {
-    //    this.c = c;
-    //}
-
-    public boolean getWholeListValue() {
-        return this.wholeList;
-    }
-
-    public void setWholeListValue(boolean value) {
-        this.wholeList = value;
-    }
-
-    public void setList(ArrayList<MusicItem> li) {
-        this.songList = li;
-    }
-
-    //public String getLastFilter() {
-    //    return lastFilter;
-    //}
-
-    public void setCurrent(MusicItem item) {
-        if (!previousSongs.remove(current) && previousSongs.size() >= 40) {
-            previousSongs.remove(0);
-        }
-        previousSongs.add(current);
-        this.current = item;
-    }
-
-    public void handleSongDeletion(MusicItem song) {
-        //TODO handle removing references here
-    }
-
-    private void addToPrevList(MusicItem item) {
-        if (!previousSongs.remove(item) && previousSongs.size() >= 40) {
-            previousSongs.remove(0);
-        }
-        previousSongs.add(item);
-    }
-
-    public MusicItem Next(Boolean force) {
-        List<MusicItem> li;
-        int index;
-        if (SharedPreferencesHandler.sharedPreferences.getInt("REPLAY_MODE",1) == 1 && !force) { //Play one song
-            return current;
-        }
-        if (!SharedPreferencesHandler.sharedPreferences.getBoolean("SHUFFLE", false)) { //Play songs in list order
-            if (wholeList) li = MainActivity.wholeSongList;
-            else { li = songList; }
-
-            index = li.indexOf(current)+1;
-        }
-        else { //else Play a random song
-            if (wholeList) li = MainActivity.wholeSongList;
-            else { li = songList; }
-            List<Integer> list = IntStream.rangeClosed(0, li.size()-1).boxed().collect(Collectors.toList());
-            list.remove(li.indexOf(current));
-            index = list.get(randomizer.nextInt(li.size()-1));
-            if (index == li.indexOf(current)) { //If next song happens to be the same
-                index = list.get(randomizer.nextInt(li.size()-1));
-            }
-        }
-        MusicItem cur = li.get(index % li.size());
-        addToPrevList(current);
-        current = cur;
+    public MusicItem getCurrent() {
         return current;
     }
 
-    public MusicItem Prev() {
-        if (previousSongs.isEmpty()) return current;
-        MusicItem item = previousSongs.get(previousSongs.size()-1);
-        previousSongs.remove(previousSongs.size()-1);
-        return item;
+    public boolean isUsingWholeList() {
+        return useWholeList;
     }
 
-    public void sortFilterList(SortOption sort, boolean reverse) {
-        switch (sort) {
-            case DATE:
-                if (reverse) {
-                    songList.sort(Comparator.comparingLong(MusicItem::getDateModified).reversed());
-                } else {
-                    songList.sort(Comparator.comparing(MusicItem::getDateModified));
-                }
-                break;
-            case TITLE:
-                if (reverse) {
-                    songList.sort((o1, o2) -> o2.getTitle().compareToIgnoreCase(o1.getTitle()));
-                } else {
-                    songList.sort((o1, o2) -> o1.getTitle().compareToIgnoreCase(o2.getTitle()));
-                }
-                break;
-            case LENGTH:
-                if (reverse) {
-                    songList.sort(Comparator.comparingInt(MusicItem::getDuration));
-                } else {
-                    songList.sort(Comparator.comparing(MusicItem::getDuration));
-                }
-                break;
-            case RANDOM:
-                Collections.shuffle(songList);
-                break;
-            default:
-                break;
-        }
+    public void setUseWholeList(boolean value) {
+        this.useWholeList = value;
     }
 
-    /*@SuppressLint("NotifyDataSetChanged")
-    public void getMusicAndSet(RecyclerView recyclerView, Context activity, MusicPlayer player, FragmentActivity c, String filter, String nameFilter) {
-        ArrayList<MusicItem> li;
-        if (songList == null) {
-            //if (Objects.equals(filter, lastFilter) && !Objects.equals(nameFilter, lastNameFilter))
-            li = getMusic(activity, player, c, filter, nameFilter);
-            songList = li;
-        } else if (!(filter.equals(lastFilter))) {
-            Log.d("test", "Different filter");
-            lastFilter = filter;
-            li = getMusic(activity, player, c, filter, nameFilter);
-            songList = li;
-        } else if (!(Objects.equals(nameFilter, lastNameFilter))) {
-            lastNameFilter = nameFilter;
-            li = filterMusicList((FragmentActivity) activity, filter, nameFilter);
-            songList = li;
-        } else {
-            li = songList;
+    /** Sets the list songs are chosen from, without changing the current song */
+    public void setContextList(List<MusicItem> list) {
+        this.contextList = new ArrayList<>(list);
+    }
+
+    public List<MusicItem> getContextList() {
+        return Collections.unmodifiableList(contextList);
+    }
+
+    /** Sets the list used when whole list mode is on */
+    public void setWholeList(List<MusicItem> list) {
+        this.wholeList = new ArrayList<>(list);
+    }
+
+    /** Makes the given song the current one, remembering the previous one in the history */
+    public void setCurrent(MusicItem song) {
+        if (current != null && !current.equals(song)) {
+            pushHistory(current);
         }
-        //LinearLayoutManager layoutManager = new LinearLayoutManager(activity, LinearLayoutManager.VERTICAL, false);
-        //CustomAdapter adapter = new CustomAdapter(li, activity, c, player, filter) {
-        //};
-        //recyclerView.setAdapter(adapter);
-        //if (recyclerView.getItemDecorationCount() == 0)
-        //    recyclerView.addItemDecoration(new DividerItemDecoration(activity, layoutManager.getOrientation()));
-        //player.main.changePlayingList(li);
-        //player.recyclerview = recyclerView;
-        //player.adapter = adapter;
-        //adapter.reset();
-        //adapter.notifyDataSetChanged();
-    }*/
+        current = song;
+    }
+
+    /** Forgets the current song without adding it to the history, e.g. when playback stops */
+    public void clearCurrent() {
+        current = null;
+    }
+
+    /** Song will be played after the current one, before continuing with the list */
+    public void addToQueue(MusicItem song) {
+        upNext.addLast(song);
+    }
+
+    public List<MusicItem> getQueue() {
+        return new ArrayList<>(upNext);
+    }
+
+    /**
+     * Moves to the next song.
+     *
+     * @param userRequested true if the user pressed "next", false if the previous song ended
+     * @return the next song or null if playback should stop
+     */
+    public MusicItem next(boolean userRequested, boolean shuffle, ReplayValues repeat) {
+        if (!userRequested && repeat == ReplayValues.ONE && current != null) {
+            return current;
+        }
+        MusicItem next = upNext.pollFirst();
+        if (next == null) {
+            next = pickFromList(userRequested, shuffle, repeat);
+        }
+        if (next == null) {
+            return null;
+        }
+        setCurrent(next);
+        return next;
+    }
+
+    private MusicItem pickFromList(boolean userRequested, boolean shuffle, ReplayValues repeat) {
+        List<MusicItem> list = activeList();
+        if (list.isEmpty()) return null;
+        int currentIndex = current == null ? -1 : list.indexOf(current);
+
+        if (shuffle) {
+            if (list.size() == 1) {
+                return (userRequested || repeat != ReplayValues.OFF) ? list.get(0) : null;
+            }
+            int index = random.nextInt(list.size() - (currentIndex >= 0 ? 1 : 0));
+            if (currentIndex >= 0 && index >= currentIndex) index++; // skip the current song
+            return list.get(index);
+        }
+
+        int index = currentIndex + 1;
+        if (index >= list.size()) {
+            if (!userRequested && repeat == ReplayValues.OFF) return null;
+            index = 0;
+        }
+        return list.get(index);
+    }
+
+    /**
+     * Moves back to the previously played song.
+     *
+     * @return the previous song, or the current song if there is no history
+     */
+    public MusicItem previous() {
+        MusicItem previous = history.pollLast();
+        if (previous == null) {
+            return current;
+        }
+        current = previous;
+        return previous;
+    }
+
+    /** Removes all references to a song, e.g. after it was deleted */
+    public void remove(MusicItem song) {
+        contextList.remove(song);
+        wholeList.remove(song);
+        history.removeIf(song::equals);
+        upNext.removeIf(song::equals);
+    }
+
+    private List<MusicItem> activeList() {
+        if (useWholeList || contextList.isEmpty()) return wholeList;
+        return contextList;
+    }
+
+    private void pushHistory(MusicItem song) {
+        history.remove(song);
+        history.addLast(song);
+        while (history.size() > MAX_HISTORY) {
+            history.pollFirst();
+        }
+    }
 }

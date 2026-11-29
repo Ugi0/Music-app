@@ -1,68 +1,48 @@
 package com.tsevaj.musicapp.fragments;
 
 import android.os.Bundle;
-import android.view.ContextMenu;
-import android.view.LayoutInflater;
-import android.view.MenuInflater;
-import android.view.View;
-import android.view.ViewGroup;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
-import com.tsevaj.musicapp.MainActivity;
-import com.tsevaj.musicapp.adapters.CustomAdapter;
 import com.tsevaj.musicapp.fragments.uielements.RefreshableFragment;
-import com.tsevaj.musicapp.utils.data.MusicItem;
-import com.tsevaj.musicapp.R;
 import com.tsevaj.musicapp.utils.data.SortValue;
 import com.tsevaj.musicapp.utils.enums.MusicListType;
 
-import java.util.List;
-
+/**
+ * Shows the whole library, favorites or a playlist.
+ */
 public class LibraryFragment extends RefreshableFragment {
-    List<MusicItem> songs;
+    private static final String ARG_TYPE = "type";
+    private static final String ARG_DATA = "data";
 
-    @Nullable
-    @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        View baseView = super.onCreateView(inflater, container);
-        view = inflater.inflate(R.layout.library_fragment, contentContainer, false);
-        contentContainer.addView(view);
-
-        songs = getArguments().getParcelableArrayList("songs");
-
-        recyclerView = view.findViewById(R.id.recyclerView);
-        recyclerView.setHasFixedSize(true);
-        recyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
-        recyclerView.setAdapter(new CustomAdapter(songs, main));
-
-        setBackground(view, getResources());
-        MainActivity.currentFragment = this;
-
-        makeRefreshable(recyclerView);
-        makeMenubar(view);
-
-        return baseView;
-    }
-
-    @Override
-    public void onCreateContextMenu(@NonNull ContextMenu menu, @NonNull View v, @Nullable ContextMenu.ContextMenuInfo menuInfo) {
-        super.onCreateContextMenu(menu, v, menuInfo);
-        MenuInflater inflater = main.getMenuInflater();
-        inflater.inflate(R.menu.popup_menu, menu);
-    }
-
-    @Override
-    protected void handleRefresh() {
-        //view.requestLayout();
+    public static LibraryFragment newInstance(SortValue listType) {
+        Bundle args = new Bundle();
+        args.putString(ARG_TYPE, listType.getSortOption().name());
+        args.putString(ARG_DATA, listType.getData());
+        LibraryFragment fragment = new LibraryFragment();
+        fragment.setArguments(args);
+        return fragment;
     }
 
     @Override
     public SortValue getListType() {
-        return new SortValue(MusicListType.ALL);
+        Bundle args = getArguments();
+        if (args == null) return new SortValue(MusicListType.ALL);
+        MusicListType type;
+        try {
+            type = MusicListType.valueOf(args.getString(ARG_TYPE, MusicListType.ALL.name()));
+        } catch (IllegalArgumentException e) {
+            type = MusicListType.ALL;
+        }
+        return new SortValue(type, args.getString(ARG_DATA, ""));
+    }
+
+    @Override
+    protected boolean isTopLevel() {
+        // Playlists are opened from the playlists screen, so show a back arrow
+        return getListType().getSortOption() != MusicListType.PLAYLIST;
+    }
+
+    /** @return true for the whole library, the root screen */
+    public boolean isWholeLibrary() {
+        return getListType().getSortOption() == MusicListType.ALL;
     }
 }
-

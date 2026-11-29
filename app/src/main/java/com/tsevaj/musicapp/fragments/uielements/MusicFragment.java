@@ -1,105 +1,153 @@
 package com.tsevaj.musicapp.fragments.uielements;
 
-import static com.tsevaj.musicapp.utils.ApplicationConfig.BackgroundDestinationPath;
-
-import android.content.res.Resources;
-import android.graphics.BitmapFactory;
-import android.graphics.drawable.BitmapDrawable;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.widget.Toolbar;
-import androidx.core.content.res.ResourcesCompat;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.navigation.NavigationView;
 import com.tsevaj.musicapp.MainActivity;
+import com.tsevaj.musicapp.MusicApplication;
 import com.tsevaj.musicapp.R;
 import com.tsevaj.musicapp.fragments.LibraryFragment;
 import com.tsevaj.musicapp.fragments.PlaylistsFragment;
 import com.tsevaj.musicapp.fragments.SettingsFragment;
+import com.tsevaj.musicapp.services.playback.PlaybackController;
+import com.tsevaj.musicapp.utils.data.SortValue;
+import com.tsevaj.musicapp.utils.enums.MusicListType;
 
-import java.io.File;
-
+/**
+ * Base for the app's screens: provides the toolbar with the navigation drawer, and the bottom
+ * control bar if the content layout contains one ({@code R.id.music_bar}).
+ */
 public abstract class MusicFragment extends Fragment implements NavigationView.OnNavigationItemSelectedListener {
 
     protected MainActivity main;
-    private View parentView;
+    /** The screen specific content view */
     protected View view;
     protected ViewGroup contentContainer;
+    protected VisibleMenuBarImpl menuBar;
 
     private DrawerLayout drawer;
-    private NavigationView navigationView;
-    private ActionBarDrawerToggle toggle;
 
-    protected View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
-        parentView = inflater.inflate(R.layout.music_fragment, container, false);
-        main = (MainActivity) getActivity();
+    /**
+     * Inflates the shared frame (toolbar and drawer) and the given content layout into it.
+     *
+     * @return the root view to return from onCreateView
+     */
+    protected View createFrame(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @LayoutRes int contentLayout) {
+        View parentView = inflater.inflate(R.layout.music_fragment, container, false);
+        main = (MainActivity) requireActivity();
+        contentContainer = parentView.findViewById(R.id.content_container);
+        view = inflater.inflate(contentLayout, contentContainer, false);
+        contentContainer.addView(view);
+        setDrawer(parentView);
 
-        contentContainer = parentView.findViewById(R.id.fragment_container);
-
-        setDrawer();
-
+        View bar = view.findViewById(R.id.music_bar);
+        if (bar != null) {
+            menuBar = new VisibleMenuBarImpl(bar, main);
+        }
         return parentView;
     }
-    public static void setBackground(View view, Resources resources) {
-        if (new File(BackgroundDestinationPath+"/background").exists()) {
-            view.setBackground(new BitmapDrawable(resources, BitmapFactory.decodeFile(BackgroundDestinationPath+"/background")));
+
+    /** Screens that are not top level show a back arrow instead of the drawer */
+    protected boolean isTopLevel() {
+        return true;
+    }
+
+    protected PlaybackController getPlayback() {
+        return MusicApplication.get(requireContext()).getPlayback();
+    }
+
+    protected MusicApplication getApp() {
+        return MusicApplication.get(requireContext());
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (menuBar != null) menuBar.start();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Search and sort are only shown on song lists
+        main.invalidateOptionsMenu();
+    }
+
+    @Override
+    public void onStop() {
+        if (menuBar != null) menuBar.stop();
+        super.onStop();
+    }
+
+    @Override
+    public void onDestroyView() {
+        menuBar = null;
+        drawer = null;
+        super.onDestroyView();
+    }
+
+    /** @return true if the drawer was open and got closed */
+    public boolean closeDrawerIfOpen() {
+        if (drawer != null && drawer.isDrawerOpen(GravityCompat.START)) {
+            drawer.closeDrawer(GravityCompat.START);
+            return true;
         }
-        else {
-            view.setBackground(ResourcesCompat.getDrawable(resources, R.drawable.background, null));
-        }
+        return false;
     }
 
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
         int itemId = item.getItemId();
-        switch (itemId) {
-            case (R.id.menu_library):
-                main.changeFragment(LibraryFragment.class); //, wholeSongList);
-                break;
-            case (R.id.menu_favorites):
-                main.changeFragment(LibraryFragment.class); //, MusicGetter.getMusic(main, new SortValue(MusicListType.FAVORITES), ""));
-                break;
-            case (R.id.menu_settings):
-                main.changeFragment(SettingsFragment.class);
-                break;
-            case (R.id.menu_playlists):
-                main.changeFragment(PlaylistsFragment.class);
-                break;
-            default:
-                throw new RuntimeException("Option that does not exist selected");
+        if (itemId == R.id.menu_library) {
+            main.navigateTo(LibraryFragment.newInstance(new SortValue(MusicListType.ALL)));
+        } else if (itemId == R.id.menu_favorites) {
+            main.navigateTo(LibraryFragment.newInstance(new SortValue(MusicListType.FAVORITES)));
+        } else if (itemId == R.id.menu_settings) {
+            main.navigateTo(new SettingsFragment());
+        } else if (itemId == R.id.menu_playlists) {
+            main.navigateTo(new PlaylistsFragment());
         }
-        drawer.closeDrawer(GravityCompat.START);
+        if (drawer != null) drawer.closeDrawer(GravityCompat.START);
         return true;
     }
 
-    protected void setDrawer() {
+    private void setDrawer(View parentView) {
         Toolbar toolbar = parentView.findViewById(R.id.toolbar);
         main.setSupportActionBar(toolbar);
         main.setTitle("");
 
-        ActionBar actionBar = main.getSupportActionBar();
-        assert actionBar != null;
-        actionBar.setDisplayHomeAsUpEnabled(false);
-        actionBar.setDisplayShowHomeEnabled(false);
-
         drawer = parentView.findViewById(R.id.drawer_layout);
-        navigationView = parentView.findViewById(R.id.nav_view);
+        NavigationView navigationView = parentView.findViewById(R.id.nav_view);
         navigationView.setNavigationItemSelectedListener(this);
 
-        toggle = new ActionBarDrawerToggle(getActivity(), drawer, toolbar,
+        ActionBarDrawerToggle toggle = new ActionBarDrawerToggle(main, drawer, toolbar,
                 R.string.navigation_drawer_open, R.string.navigation_drawer_close);
         drawer.addDrawerListener(toggle);
-        toggle.setDrawerIndicatorEnabled(true);
+
+        ActionBar actionBar = main.getSupportActionBar();
+        if (isTopLevel()) {
+            toggle.setDrawerIndicatorEnabled(true);
+            if (actionBar != null) actionBar.setDisplayHomeAsUpEnabled(false);
+            drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
+        } else {
+            toggle.setDrawerIndicatorEnabled(false);
+            if (actionBar != null) actionBar.setDisplayHomeAsUpEnabled(true);
+            toggle.setToolbarNavigationClickListener(v -> main.getOnBackPressedDispatcher().onBackPressed());
+            drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        }
         toggle.syncState();
     }
 }

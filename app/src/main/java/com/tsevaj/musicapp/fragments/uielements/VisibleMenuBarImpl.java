@@ -1,135 +1,112 @@
 package com.tsevaj.musicapp.fragments.uielements;
 
-import android.annotation.SuppressLint;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.tsevaj.musicapp.MainActivity;
+import com.tsevaj.musicapp.MusicApplication;
 import com.tsevaj.musicapp.R;
-import com.tsevaj.musicapp.fragments.PagerFragment;
 import com.tsevaj.musicapp.fragments.interfaces.HasProgressBar;
-import com.tsevaj.musicapp.utils.MusicPlayer;
-import com.tsevaj.musicapp.utils.ProgressBarThread;
+import com.tsevaj.musicapp.services.playback.PlaybackController;
+import com.tsevaj.musicapp.services.playback.PlaybackListener;
+import com.tsevaj.musicapp.utils.ProgressUpdater;
 import com.tsevaj.musicapp.utils.data.MusicItem;
 
-import java.util.Objects;
+/**
+ * The control bar shown at the bottom of song lists. Opens the detailed view when tapped.
+ */
+public class VisibleMenuBarImpl implements HasProgressBar, PlaybackListener {
+    private static final int PROGRESS_MAX = 1000;
 
-public class VisibleMenuBarImpl implements HasProgressBar {
-    private SeekBar progressBar;
-    private final MusicPlayer player;
     private final View layout;
     private final MainActivity main;
-    private RefreshableFragment parent;
+    private final PlaybackController playback;
+    private final ProgressUpdater progressUpdater = new ProgressUpdater(this);
 
-    public VisibleMenuBarImpl(View barLayout, MainActivity main, RefreshableFragment parent) {
-        layout = barLayout;
-        this.player = main.getPlayer();
+    private final TextView songNameView;
+    private final TextView songDescView;
+    private final ImageButton btnPause;
+    private final SeekBar progressBar;
+    private boolean userSeeking;
+
+    public VisibleMenuBarImpl(View barLayout, MainActivity main) {
+        this.layout = barLayout;
         this.main = main;
-        this.parent = parent;
+        this.playback = MusicApplication.get(main).getPlayback();
 
-        init();
-    }
-
-    public void updateProgress() {
-        //TODO Make this not throw error for attempting to call in wrong state
-        progressBar.setProgress((int) (player.getCurrentProgress() * 1000));
-    }
-
-    private void init() {
-
-        doMenuBar();
-    }
-
-    TextView songNameView;
-    TextView songDescView;
-    ImageButton BtnPrev;
-    ImageButton BtnNext;
-    ImageButton BtnPause;
-
-    public void showPauseButton() {
-        BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
-    }
-
-    public void showPlayButton() {
-        BtnPause.setBackgroundResource(R.drawable.ic_baseline_play_arrow_24);
-    }
-
-    private void prepareButtons() {
-        BtnNext.setOnClickListener(view -> {
-            main.handleNextSong(true);
-            handleSongChange(MusicPlayer.getCurrentPlayingSong());
-            doMenuBar();
-        });
-
-        BtnPrev.setOnClickListener(view -> {
-            main.handlePrevSong(true);
-            handleSongChange(MusicPlayer.getCurrentPlayingSong());
-            doMenuBar();
-        });
-
-        BtnPause.setOnClickListener(view -> {
-            main.handlePause();
-            if (player.isPlaying()) {
-                showPauseButton();
-            } else {
-                showPlayButton();
-            }
-        });
-    }
-
-    @SuppressLint("NotifyDataSetChanged")
-    public void handleSongChange(MusicItem song) {
-        layout.setVisibility(View.VISIBLE);
-        songNameView.setText(song.getTitle());
-        songDescView.setText(song.getDesc());
-        BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
-        Objects.requireNonNull(parent.getRecyclerView().getAdapter()).notifyDataSetChanged();
-    }
-
-    public void doMenuBar() {
         songNameView = layout.findViewById(R.id.Song_name);
         songDescView = layout.findViewById(R.id.Song_desc);
-        BtnPrev = layout.findViewById(R.id.BtnPrev);
-        BtnNext = layout.findViewById(R.id.BtnNext);
-        BtnPause = layout.findViewById(R.id.BtnPause);
+        btnPause = layout.findViewById(R.id.BtnPause);
+        ImageButton btnPrev = layout.findViewById(R.id.BtnPrev);
+        ImageButton btnNext = layout.findViewById(R.id.BtnNext);
         progressBar = layout.findViewById(R.id.progress_bar);
-        if (MusicPlayer.getCurrentPlayingSong() != null) {
-            songNameView.setText(MusicPlayer.getCurrentPlayingSong().getTitle());
-            songDescView.setText(MusicPlayer.getCurrentPlayingSong().getDesc());
-            layout.setVisibility(View.VISIBLE);
-        } else {
-            layout.setVisibility(View.INVISIBLE);
-        }
-        BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
+        progressBar.setMax(PROGRESS_MAX);
+
+        btnNext.setOnClickListener(v -> playback.next());
+        btnPrev.setOnClickListener(v -> playback.previous());
+        btnPause.setOnClickListener(v -> playback.togglePlayPause());
+        layout.setOnClickListener(v -> main.openSongDetails());
 
         progressBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int i, boolean b) {
-                if (b) {
-                    player.seekTo(i);
-                    progressBar.setProgress(i);
-                    if (!player.isPlaying()) {
-                        BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
-                    }
-                }
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
-                main.getPThread().pause();
-                player.pause();
+                userSeeking = true;
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                main.getPThread().resume();
-                player.resume();
+                userSeeking = false;
+                playback.seekTo((int) ((long) playback.getDuration() * seekBar.getProgress() / PROGRESS_MAX));
             }
         });
-        main.getPThread().start(this);
-        this.layout.setOnClickListener(view -> main.changeFragment(PagerFragment.class));
-        prepareButtons();
+    }
+
+    /** Call when the screen becomes visible */
+    public void start() {
+        playback.addListener(this);
+        onSongChanged(playback.getCurrentSong());
+        onPlayStateChanged(playback.isPlaying());
+    }
+
+    /** Call when the screen is hidden */
+    public void stop() {
+        playback.removeListener(this);
+        progressUpdater.stop();
+    }
+
+    @Override
+    public void updateProgress() {
+        if (userSeeking) return;
+        int duration = playback.getDuration();
+        progressBar.setProgress(duration <= 0 ? 0 : (int) ((long) playback.getPosition() * PROGRESS_MAX / duration));
+    }
+
+    @Override
+    public void onSongChanged(MusicItem song) {
+        if (song == null) {
+            layout.setVisibility(View.GONE);
+            progressUpdater.stop();
+            return;
+        }
+        layout.setVisibility(View.VISIBLE);
+        songNameView.setText(song.getTitle());
+        songDescView.setText(song.getDesc());
+        updateProgress();
+    }
+
+    @Override
+    public void onPlayStateChanged(boolean playing) {
+        btnPause.setBackgroundResource(playing ? R.drawable.ic_baseline_pause_24 : R.drawable.ic_baseline_play_arrow_24);
+        if (playing) progressUpdater.start();
+        else {
+            progressUpdater.stop();
+            updateProgress();
+        }
     }
 }

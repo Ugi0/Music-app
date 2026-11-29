@@ -13,6 +13,6 @@
         android:id="@+id/sort_random"
         android:title="@string/random_order"/>
     <item android:id="@+id/sort_reverse"
-        android:title="@string/ascending"
+        android:title="@string/reverse_order"
         android:checkable="true"/>
 </menu>

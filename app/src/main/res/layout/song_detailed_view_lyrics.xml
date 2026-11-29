@@ -2,7 +2,6 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/fragment_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -17,47 +16,21 @@
         android:textSize="25sp"
         android:textStyle="bold" />
 
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/pager"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
 
     <LinearLayout
         android:id="@+id/lyrics_container"
         android:layout_width="match_parent"
-        android:layout_height="421dp"
+        android:layout_height="match_parent"
+        android:layout_below="@id/song_information_name"
         android:layout_above="@+id/song_information_bottom_bar"
         android:layout_marginTop="15dp"
         android:layout_marginBottom="156dp"
         android:contentDescription="@string/a_container_to_contain_lyrics_of_the_song_if_they_are_available"
         android:gravity="center"
-        android:layoutDirection="rtl"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/lyrics1"
-            android:lines="7"
-            android:gravity="center"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/lyrics_of_the_song_line_1"
-            android:textSize="23sp" />
     </LinearLayout>
 
-    <me.tankery.lib.circularseekbar.CircularSeekBar
-        android:id="@+id/progress_bar"
-        android:layout_width="300dp"
-        android:layout_height="300dp"
-        android:layout_centerHorizontal="true"
-        android:layout_marginTop="100dp"
-        app:cs_circle_stroke_width = "5dp"
-        app:cs_pointer_stroke_width = "10dp"
-        app:cs_progress = "600"
-        app:cs_max = "1000"
-        app:cs_circle_progress_color = "@color/default_blue_light"
-        app:cs_start_angle = "120"
-        app:cs_end_angle = "60"
-        />
 
     <LinearLayout
         android:layout_width="wrap_content"

@@ -1,355 +1,279 @@
 package com.tsevaj.musicapp;
 
-import static com.tsevaj.musicapp.services.notification.NotificationClass.ACTION_NOTIFY;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.fragment.app.Fragment;
-import androidx.fragment.app.FragmentTransaction;
-
-import android.annotation.SuppressLint;
-import android.app.SearchManager;
-import android.content.Context;
+import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.util.Log;
 import android.view.Menu;
-import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.PopupMenu;
 import android.widget.SearchView;
+import android.widget.Toast;
 
-import com.tsevaj.musicapp.adapters.CustomAdapter;
-import com.tsevaj.musicapp.fragments.DetailedLyricsFragment;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+
 import com.tsevaj.musicapp.fragments.LibraryFragment;
 import com.tsevaj.musicapp.fragments.PagerFragment;
-import com.tsevaj.musicapp.fragments.PlaylistsFragment;
-import com.tsevaj.musicapp.fragments.SettingsFragment;
-import com.tsevaj.musicapp.fragments.interfaces.HasControlBar;
 import com.tsevaj.musicapp.fragments.uielements.MusicFragment;
 import com.tsevaj.musicapp.fragments.uielements.RefreshableFragment;
-import com.tsevaj.musicapp.services.bluetooth.BluetoothService;
-import com.tsevaj.musicapp.services.notification.NotificationController;
-import com.tsevaj.musicapp.services.notification.NotificationService;
-import com.tsevaj.musicapp.utils.ApplicationConfig;
-import com.tsevaj.musicapp.utils.MusicPlayer;
-import com.tsevaj.musicapp.utils.ProgressBarThread;
-import com.tsevaj.musicapp.utils.data.MusicItem;
-import com.tsevaj.musicapp.utils.MusicList;
 import com.tsevaj.musicapp.utils.SharedPreferencesHandler;
+import com.tsevaj.musicapp.utils.data.SortValue;
+import com.tsevaj.musicapp.utils.enums.MusicListType;
 import com.tsevaj.musicapp.utils.enums.SortOption;
-import com.tsevaj.musicapp.utils.files.MusicGetter;
+import com.tsevaj.musicapp.utils.files.MusicLibrary;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
-import java.util.List;
+/**
+ * Hosts the screens. Playback does not depend on this activity: it lives in
+ * {@link com.tsevaj.musicapp.services.playback.PlaybackManager}, so the activity can be recreated
+ * or closed at any time.
+ */
+public class MainActivity extends AppCompatActivity {
+    private static final long SEARCH_DELAY_MS = 300;
 
-import lombok.Getter;
+    private MusicApplication app;
+    private final Handler searchHandler = new Handler(Looper.getMainLooper());
+    private boolean askedForStoragePermission;
+    private boolean askedForNotificationPermission;
 
-public class MainActivity extends AppCompatActivity
-        implements NotificationController {
-    @Getter
-    private MusicPlayer player;
-    @Getter
-    private MusicList musicList;
+    private final ActivityResultLauncher<String> permissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> onPermissionsMaybeChanged());
 
-    @Getter
-    public static Fragment currentFragment;
-    public static List<MusicItem> wholeSongList = null;
-    public BluetoothService mediaController;
-    @Getter
-    private ApplicationConfig config;
-    @Getter
-    private SharedPreferencesHandler preferencesHandler;
-    @Getter
-    private ProgressBarThread pThread;
-
-    @RequiresApi(api = Build.VERSION_CODES.R)
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        app = MusicApplication.get(this);
 
-        pThread = new ProgressBarThread();
-
-        preferencesHandler = new SharedPreferencesHandler(this);
-
-        if (!Environment.isExternalStorageManager()) {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-            Uri uri = Uri.fromParts("package",getPackageName(),null);
-            intent.setData(uri);
-            startActivity(intent);
-        } else {
-            wholeSongList = MusicGetter.loadList(this);
-        }
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                Fragment current = getCurrentFragment();
+                if (current instanceof MusicFragment && ((MusicFragment) current).closeDrawerIfOpen()) return;
+                // Let the fragment manager / activity handle it
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
 
         if (savedInstanceState == null) {
-            changeFragment(LibraryFragment.class);
-
-            this.musicList = new MusicList(this, wholeSongList);
-
-            this.player = new MusicPlayer(getApplicationContext(), musicList);
-            this.config = new ApplicationConfig(this, preferencesHandler.getConfig());
-            this.mediaController = new BluetoothService(player, this);
-            registerReceiver(mediaController, new IntentFilter(Intent.ACTION_MEDIA_BUTTON));
-
-            NotificationService.setNotificationController(this);
-
-            if (SharedPreferencesHandler.sharedPreferences.getBoolean("SAVE_STATE", false)) {
-                new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                    String hash = SharedPreferencesHandler.sharedPreferences.getString("SAVED_SONG_HASH", "0");
-                    int time = Integer.parseInt(SharedPreferencesHandler.sharedPreferences.getString("SAVED_SONG_TIME", "0"));
-                    if (!hash.equals("0")) {
-                        MainActivity.wholeSongList.stream().filter(e -> e.getHash().equals(hash)).findFirst().ifPresent(song -> player.resumeState(song, time));
-                    }
-                }, 250);
-            }
+            getSupportFragmentManager().beginTransaction()
+                    .replace(R.id.fragment_container, LibraryFragment.newInstance(new SortValue(MusicListType.ALL)))
+                    .commit();
         }
-    }
-
-    public void handleSongChange(MusicItem song) {
-        //Handle musicPlayer
-        player.play(song);
-        //Change UI
-        if (currentFragment instanceof HasControlBar) {
-            ((HasControlBar) currentFragment).handleSongChange(song);
-        }
-        //TODO Handle notification
-        Intent intent = new Intent(this, NotificationService.class);
-        bindService(intent, player, 0);
-        Intent intent1 = new Intent(this, NotificationService.class);
-        intent1.setAction("NOTIFY");
-        startService(intent1);
-        showNotification(true);
-        //Handle data
-        //TODO Change PrevNextPlayList?
-    }
-    private void showNotification(boolean playing) {
-        showNotification(playing ? R.drawable.ic_baseline_pause_24 : R.drawable.ic_baseline_play_arrow_24);
-    }
-    private void showNotification(int button) {
-        Intent intent1 = new Intent(this, NotificationService.class);
-        intent1.setAction(ACTION_NOTIFY);
-        intent1.setType(String.valueOf(button));
-        startService(intent1);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        switch (item.getItemId()) {
-            case (android.R.id.home): {
-                onBackPressed();
-                currentFragment = new LibraryFragment();
-                //setDrawer();
-                break;
-            }
-            case (R.id.action_search): {
-                InputMethodManager imm = (InputMethodManager) getApplicationContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-                item.setOnActionExpandListener(new MenuItem.OnActionExpandListener() {
-                    @Override
-                    public boolean onMenuItemActionExpand(MenuItem menuItem) {
-                        SearchView searchView = (SearchView) item.getActionView();
-                        searchView.setIconified(false);
-                        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onMenuItemActionCollapse(MenuItem menuItem) {
-                        SearchView searchView = (SearchView) item.getActionView();
-                        searchView.setQuery("",false);
-                        menuItem.getActionView().clearFocus();
-                        imm.toggleSoftInput(InputMethodManager.HIDE_IMPLICIT_ONLY, 0);
-                        return true;
-                    }
-                });
-                break;
-            }
-            case (R.id.action_sort): {
-                showSortPopup(findViewById(R.id.action_sort));
-                break;
-            }
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 2909) {
-            if (grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                Log.e("Permission", "Granted");
-            } else {
-                Log.e("Permission", "Denied");
-            }
+        if (MusicLibrary.hasStoragePermission(this)) {
+            loadLibrary();
         }
     }
 
     @Override
     protected void onDestroy() {
-        Intent intent1 = new Intent(getApplicationContext(), NotificationService.class);
-        stopService(intent1);
-        SharedPreferences.Editor editor = SharedPreferencesHandler.sharedPreferences.edit();
-        editor.putString("SAVED_SONG_HASH", String.valueOf(MusicPlayer.getCurrentSongHash()));
-        editor.putString("SAVED_SONG_TIME", String.valueOf(player.getCurrentPosition()));
-        editor.apply();
-        player.destroy();
-        DetailedLyricsFragment.t.stop();
-        config.saveConfig();
-        finish();
+        searchHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    private void showSortPopup(View v) {
-        PopupMenu popup = new PopupMenu(this, v);
-        MenuInflater inflater = popup.getMenuInflater();
-        inflater.inflate(R.menu.sort_menu, popup.getMenu());
-        SharedPreferences settings = getSharedPreferences("SAVEDATA", 0);
-        SharedPreferences.Editor editor = settings.edit();
-        popup.getMenu().getItem(4).setChecked(settings.getBoolean("ASCENDING", true));
-        popup.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.sort_date) {
-                editor.putString(SortOption.NAME, SortOption.DATE.toString());
-                editor.apply();
-            } else if (item.getItemId() == R.id.sort_length) {
-                editor.putString(SortOption.NAME, SortOption.LENGTH.toString());
-                editor.apply();
-            } else if (item.getItemId() == R.id.sort_title) {
-                editor.putString(SortOption.NAME, SortOption.TITLE.toString());
-                editor.apply();
-            } else if (item.getItemId() == R.id.sort_random) {
-                editor.putString(SortOption.NAME, SortOption.RANDOM.toString());
-                editor.apply();
-            } else if (item.getItemId() == R.id.sort_reverse) {
-                if (settings.getBoolean("ASCENDING", true)) {
-                    popup.getMenu().getItem(4).setChecked(false);
-                    editor.putBoolean("ASCENDING", false);
-                }
-                else {
-                    popup.getMenu().getItem(4).setChecked(true);
-                    editor.putBoolean("ASCENDING", true);
-                }
-                editor.apply();
-            }
-            musicList.sortFilterList(SortOption.valueOf(settings.getString(SortOption.NAME, SortOption.DATE.toString())), settings.getBoolean("ASCENDING", true));
-
-            //TODO Handle sort change
-            /*Fragment newFragment = null;
-            if (currentFragment.getClass().equals(LibraryFragment.class)) {
-                newFragment = new LibraryFragment(player,"", PrevAndNextSongs.getLastFilter());
-            }
-            else if (currentFragment.getClass().equals(FavoritesFragment.class)) {
-                newFragment = new FavoritesFragment(player,"");
-            }*/
-            /*FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-            assert newFragment != null;
-            transaction.replace(R.id.fragment_container, newFragment);
-            transaction.addToBackStack(null);
-            transaction.commit();
-            */
-            return true;
-        });
-        popup.show();
-    }
-
-    public void changeFragment(Class<? extends MusicFragment> fragmentClass) {
-        try {
-            Bundle bundl = new Bundle();
-            bundl.putParcelableArrayList("songs", new ArrayList<>(wholeSongList));
-
-            Constructor<? extends MusicFragment> constructor = fragmentClass.getConstructor();
-            MusicFragment newFragment = constructor.newInstance();
-            newFragment.setArguments(bundl);
-            MainActivity.currentFragment = newFragment;
-            FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-            transaction.replace(R.id.fragment_container, newFragment);
-            transaction.addToBackStack(null);
-            transaction.commit();
-
-            //setClickable();
-        } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | InstantiationException e) {
-            throw new RuntimeException(e);
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!MusicLibrary.hasStoragePermission(this)) {
+            requestStoragePermission();
+        } else {
+            onPermissionsMaybeChanged();
         }
     }
+
+    @Override
+    protected void onStop() {
+        // The process may be killed while in the background
+        app.getPlayback().saveState();
+        super.onStop();
+    }
+
+    private void onPermissionsMaybeChanged() {
+        if (MusicLibrary.hasStoragePermission(this) && !app.getLibrary().isLoaded()) {
+            loadLibrary();
+        }
+        requestNotificationPermission();
+    }
+
+    private void loadLibrary() {
+        app.getLibrary().ensureLoaded();
+        // Resume the song that was playing when the app was last closed (or killed in the background).
+        // Does nothing if a song is already loaded.
+        if (app.getPreferences().isSaveState()) {
+            app.getPlayback().restoreSavedState(false);
+        }
+    }
+
+    private void requestStoragePermission() {
+        if (askedForStoragePermission) return;
+        askedForStoragePermission = true;
+        Toast.makeText(this, R.string.storage_permission_needed, Toast.LENGTH_LONG).show();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", getPackageName(), null));
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException e) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                } catch (ActivityNotFoundException e2) {
+                    // Some devices have no such settings screen; the user has to allow it manually
+                }
+            }
+        } else {
+            permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || askedForNotificationPermission) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askedForNotificationPermission = true;
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
+    }
+
+    // ---- Navigation ----
+
+    private Fragment getCurrentFragment() {
+        return getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+    }
+
+    /** Opens a top level screen from the drawer. Back returns to the library. */
+    public void navigateTo(Fragment fragment) {
+        FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved()) return;
+        manager.popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        boolean isRoot = fragment instanceof LibraryFragment && ((LibraryFragment) fragment).isWholeLibrary();
+        if (isRoot && getCurrentFragment() instanceof LibraryFragment
+                && ((LibraryFragment) getCurrentFragment()).isWholeLibrary()) {
+            return; // Already there
+        }
+        androidx.fragment.app.FragmentTransaction transaction = manager.beginTransaction()
+                .replace(R.id.fragment_container, fragment);
+        if (!isRoot) transaction.addToBackStack(null);
+        transaction.commit();
+    }
+
+    /** Opens a screen on top of the current one */
+    public void openFragment(Fragment fragment) {
+        FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved()) return;
+        manager.beginTransaction()
+                .replace(R.id.fragment_container, fragment)
+                .addToBackStack(null)
+                .commit();
+    }
+
+    public void openSongDetails() {
+        if (app.getPlayback().getCurrentSong() == null || getCurrentFragment() instanceof PagerFragment) return;
+        openFragment(new PagerFragment());
+    }
+
+    // ---- Search and sort ----
 
     @Override
     public boolean onCreateOptionsMenu(@NonNull Menu menu) {
         getMenuInflater().inflate(R.menu.options_menu, menu);
-        menu.getItem(0).setVisible(!(currentFragment.getClass().equals(PagerFragment.class) ||
-                            currentFragment.getClass().equals(PlaylistsFragment.class) ||
-                            currentFragment.getClass().equals(SettingsFragment.class)
-                ));
-        menu.getItem(1).setVisible(!(currentFragment.getClass().equals(PagerFragment.class) ||
-                            currentFragment.getClass().equals(PlaylistsFragment.class) ||
-                            currentFragment.getClass().equals(SettingsFragment.class)
-                    ));
-        final SearchView searchView = (SearchView) menu.findItem(R.id.action_search).getActionView();
-        searchView.setOnCloseListener(() -> {
+        // A rebuilt menu has an empty search box, so clear any search to match
+        searchHandler.removeCallbacksAndMessages(null);
+        applySearch("");
+        boolean songList = getCurrentFragment() instanceof RefreshableFragment;
+        menu.findItem(R.id.action_sort).setVisible(songList);
+        MenuItem searchItem = menu.findItem(R.id.action_search);
+        searchItem.setVisible(songList);
 
-            return false;
-        });
-        final Handler handler = new Handler(Looper.getMainLooper());
-        searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+        SearchView searchView = (SearchView) searchItem.getActionView();
+        if (searchView != null) {
+            searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+                @Override
+                public boolean onQueryTextSubmit(String query) {
+                    searchView.clearFocus();
+                    return true;
+                }
+
+                @Override
+                public boolean onQueryTextChange(String query) {
+                    searchHandler.removeCallbacksAndMessages(null);
+                    searchHandler.postDelayed(() -> applySearch(query), SEARCH_DELAY_MS);
+                    return true;
+                }
+            });
+        }
+        searchItem.setOnActionExpandListener(new MenuItem.OnActionExpandListener() {
             @Override
-            public boolean onQueryTextSubmit(String s) {
-                return false;
+            public boolean onMenuItemActionExpand(@NonNull MenuItem item) {
+                if (searchView != null) searchView.setIconified(false);
+                return true;
             }
 
             @Override
-            public boolean onQueryTextChange(String s) {
-                handler.removeCallbacksAndMessages(null);
-                handler.postDelayed(() -> {
-                    if (currentFragment instanceof RefreshableFragment) {
-                        RefreshableFragment fragment = (RefreshableFragment) currentFragment;
-                        List<MusicItem> songList = MusicGetter.getMusic(MainActivity.this, fragment.getListType(), s);
-                        fragment.getRecyclerView().setAdapter(
-                                new CustomAdapter(songList, MainActivity.this)
-                        );
-                    }
-                }, 500);
-
+            public boolean onMenuItemActionCollapse(@NonNull MenuItem item) {
+                // Closing the search clears it
+                searchHandler.removeCallbacksAndMessages(null);
+                applySearch("");
                 return true;
-            }});
-        searchView.setOnCloseListener(() -> {
-            //TODO Clear search params
-            return false;
+            }
         });
-        SearchManager searchManager = (SearchManager) getSystemService(SEARCH_SERVICE);
-        searchView.setSearchableInfo(searchManager.getSearchableInfo(getComponentName()));
         return true;
     }
 
-    @Override
-    public void handleNextSong(Boolean force) {
-        handleSongChange(musicList.Next(force));
-    }
-
-    @Override
-    public void handlePrevSong(Boolean force) {
-        handleSongChange(musicList.Prev());
-    }
-
-    @Override
-    public void handlePause() {
-        player.playPause();
-        showNotification(player.isPlaying());
-        if (currentFragment instanceof HasControlBar) {
-            ((HasControlBar) currentFragment).handlePause(player.isPlaying());
+    private void applySearch(String query) {
+        Fragment current = getCurrentFragment();
+        if (current instanceof RefreshableFragment) {
+            ((RefreshableFragment) current).setNameFilter(query);
         }
     }
 
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == R.id.action_sort) {
+            View anchor = findViewById(R.id.action_sort);
+            showSortPopup(anchor != null ? anchor : findViewById(R.id.toolbar));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void showSortPopup(View anchor) {
+        SharedPreferencesHandler preferences = app.getPreferences();
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.inflate(R.menu.sort_menu);
+        popup.getMenu().findItem(R.id.sort_reverse).setChecked(preferences.isSortReversed());
+        popup.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.sort_date) {
+                preferences.setSortOption(SortOption.DATE);
+            } else if (id == R.id.sort_length) {
+                preferences.setSortOption(SortOption.LENGTH);
+            } else if (id == R.id.sort_title) {
+                preferences.setSortOption(SortOption.TITLE);
+            } else if (id == R.id.sort_random) {
+                preferences.setSortOption(SortOption.RANDOM);
+            } else if (id == R.id.sort_reverse) {
+                preferences.setSortReversed(!preferences.isSortReversed());
+            }
+            Fragment current = getCurrentFragment();
+            if (current instanceof RefreshableFragment) {
+                ((RefreshableFragment) current).onSortChanged();
+            }
+            return true;
+        });
+        popup.show();
+    }
 }

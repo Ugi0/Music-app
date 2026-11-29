@@ -1,195 +1,250 @@
 package com.tsevaj.musicapp.fragments.uielements;
 
-import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.util.Log;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.annotation.LayoutRes;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
-import com.tsevaj.musicapp.MainActivity;
+import com.tsevaj.musicapp.MusicApplication;
 import com.tsevaj.musicapp.R;
-import com.tsevaj.musicapp.fragments.interfaces.HasControlBar;
 import com.tsevaj.musicapp.fragments.interfaces.HasProgressBar;
-import com.tsevaj.musicapp.utils.MusicPlayer;
+import com.tsevaj.musicapp.services.playback.PlaybackController;
+import com.tsevaj.musicapp.services.playback.PlaybackListener;
+import com.tsevaj.musicapp.utils.ApplicationConfig;
+import com.tsevaj.musicapp.utils.ProgressUpdater;
 import com.tsevaj.musicapp.utils.SharedPreferencesHandler;
 import com.tsevaj.musicapp.utils.data.MusicItem;
+import com.tsevaj.musicapp.utils.enums.ReplayValues;
+import com.tsevaj.musicapp.utils.files.MusicLibrary;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.List;
 
 import me.tankery.lib.circularseekbar.CircularSeekBar;
 
-public abstract class DetailedFragment extends Fragment implements HasControlBar, HasProgressBar {
-    public View view;
+/**
+ * A page of the detailed song view, with the full set of playback controls.
+ */
+public abstract class DetailedFragment extends Fragment implements PlaybackListener, HasProgressBar {
+    private static final float PROGRESS_MAX = 1000f;
 
-    TextView songNameView ;
-    TextView songDescView;
-    TextView songLocView;
-    CircularSeekBar progressBar;
-    ImageButton BtnPrev;
-    ImageButton BtnNext;
-    ImageButton BtnPause;
-    ImageButton shuffle;
-    ImageButton replay;
-    ImageButton favoriteButton;
-    ImageButton menuButton;
+    protected View view;
+    protected PlaybackController playback;
+    protected ApplicationConfig config;
+    private SharedPreferencesHandler preferences;
+    private MusicLibrary library;
+    private final ProgressUpdater progressUpdater = new ProgressUpdater(this);
 
-    private MusicPlayer player;
-    public abstract View getView();
+    private TextView songNameView;
+    private TextView songDescView;
+    private TextView songLocView;
+    /** Not every page has a progress bar */
+    @Nullable
+    private CircularSeekBar progressBar;
+    private ImageButton btnPause;
+    private ImageButton shuffle;
+    private ImageButton replay;
+    private ImageButton favoriteButton;
+    private boolean userSeeking;
 
-    public abstract void showLyricLines();
-    public abstract void showNoLyrics();
-    public void handlePause(boolean isPlaying) {
-        BtnPause.setBackgroundResource(isPlaying ? R.drawable.ic_baseline_pause_24 : R.drawable.ic_baseline_play_arrow_24);
+    @LayoutRes
+    protected abstract int getLayout();
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        view = inflater.inflate(getLayout(), container, false);
+        MusicApplication app = MusicApplication.get(requireContext());
+        playback = app.getPlayback();
+        config = app.getConfig();
+        preferences = app.getPreferences();
+        library = app.getLibrary();
+        config.applyBackground(view);
+        bindViews();
+        return view;
     }
-    public void handleSongChange(MusicItem song) {
-        doLayout();
-        BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        playback.addListener(this);
+        onSongChanged(playback.getCurrentSong());
+        onPlayStateChanged(playback.isPlaying());
+        onModesChanged(playback.isShuffle(), playback.getReplayMode());
     }
 
-    public void updateProgress() {
-        progressBar.setProgress((float) player.getCurrentProgress() * 1000);
+    @Override
+    public void onStop() {
+        playback.removeListener(this);
+        progressUpdater.stop();
+        super.onStop();
     }
 
-    protected void doLayout() {
-        MainActivity main = (MainActivity) getActivity();
-        player = main.getPlayer();
-        main.getPThread().start(this);
+    @Override
+    public void onDestroyView() {
+        view = null;
+        super.onDestroyView();
+    }
 
-        int textColor = Color.parseColor(getContext().getSharedPreferences("SAVEDATA", 0).getString("THEME_COLOR", "#FFFFFF"));
-
-        List<MusicItem> favorite = main.getPreferencesHandler().getFavorites();
-
+    private void bindViews() {
         songNameView = view.findViewById(R.id.song_information_name);
         songDescView = view.findViewById(R.id.song_information_author);
         songLocView = view.findViewById(R.id.song_information_location);
-        BtnPrev = view.findViewById(R.id.BtnPrev);
-        BtnNext = view.findViewById(R.id.BtnNext);
-        BtnPause = view.findViewById(R.id.BtnPause);
+        progressBar = view.findViewById(R.id.progress_bar);
+        btnPause = view.findViewById(R.id.BtnPause);
         shuffle = view.findViewById(R.id.detailed_shuffle);
         replay = view.findViewById(R.id.detailed_replay);
         favoriteButton = view.findViewById(R.id.detailed_add_to_favorites);
-        menuButton = view.findViewById(R.id.detailed_menu_button);
-        progressBar = view.findViewById(R.id.progress_bar);
+        ImageButton btnPrev = view.findViewById(R.id.BtnPrev);
+        ImageButton btnNext = view.findViewById(R.id.BtnNext);
+        ImageButton menuButton = view.findViewById(R.id.detailed_menu_button);
 
+        int textColor = config.getTextColorInt();
         songNameView.setTextColor(textColor);
         songDescView.setTextColor(textColor);
         songLocView.setTextColor(textColor);
         songDescView.setCompoundDrawableTintList(ColorStateList.valueOf(textColor));
         songLocView.setCompoundDrawableTintList(ColorStateList.valueOf(textColor));
 
-        favoriteButton.setActivated(favorite.contains(MusicPlayer.getCurrentPlayingSong()));
+        btnNext.setOnClickListener(v -> playback.next());
+        btnPrev.setOnClickListener(v -> playback.previous());
+        btnPause.setOnClickListener(v -> playback.togglePlayPause());
+        shuffle.setOnClickListener(v -> playback.setShuffle(!playback.isShuffle()));
+        replay.setOnClickListener(v -> playback.setReplayMode(playback.getReplayMode().next()));
+        favoriteButton.setOnClickListener(v -> {
+            MusicItem song = playback.getCurrentSong();
+            if (song == null) return;
+            boolean favorite = !preferences.isFavorite(song);
+            preferences.setFavorite(song, favorite);
+            favoriteButton.setActivated(favorite);
+        });
+        menuButton.setOnClickListener(this::showMenu);
 
-        songNameView.setText(MusicPlayer.getCurrentPlayingSong().getTitle());
-        songDescView.setText(MusicPlayer.getCurrentPlayingSong().getDesc());
-        songLocView.setText(MusicPlayer.getCurrentPlayingSong().getLocationFolder());
-        if (!player.isPlaying()) {
-            BtnPause.setBackgroundResource(R.drawable.ic_baseline_play_arrow_24);
-        } else {
-            BtnPause.setBackgroundResource(R.drawable.ic_baseline_pause_24);
-        }
-        SharedPreferences.Editor editor = SharedPreferencesHandler.sharedPreferences.edit();
-        switch (SharedPreferencesHandler.sharedPreferences.getInt("REPLAY_MODE", 0)) {
-            case -1: {
-                replay.setActivated(true);
-                break;
-            }
-            case 1: {
-                replay.setActivated(false);
-                replay.setSelected(true);
-                break;
-            }
-        }
-        if (SharedPreferencesHandler.sharedPreferences.getBoolean("SHUFFLE", false)) shuffle.setActivated(true);
-        shuffle.setOnClickListener(view -> {
-            shuffle.setActivated(!shuffle.isActivated());
-            editor.putBoolean("SHUFFLE", shuffle.isActivated());
-            editor.apply();
-            //player.prepareButtons();
-            shuffle.setActivated(shuffle.isActivated());
-        });
-        replay.setOnClickListener(view -> {
-            if (replay.isActivated()) {
-                //Play just one song
-                replay.setActivated(false);
-                replay.setSelected(true);
-                editor.putInt("REPLAY_MODE", 1);
-                editor.apply();
-            } else {
-                //Keep playing songs again
-                replay.setActivated(true);
-                editor.putInt("REPLAY_MODE", -1);
-                editor.apply();
-            }
-            replay.setActivated(replay.isActivated());
-        });
-        menuButton.setOnClickListener(view -> {
-            PopupMenu popup = new PopupMenu(getContext(), view);
-            popup.inflate(R.menu.detailed_menu);
-            popup.setOnMenuItemClickListener(item -> {
-                int itemId = item.getItemId();
-                switch (itemId) {
-                    case R.id.addtoplaylist: {
-                        PopupMenu menu = new PopupMenu(getContext(), view);
-                        for (String menuItem : SharedPreferencesHandler.sharedPreferences.getString("PLAYLISTS", "").split("\n")) {
-                            menu.getMenu().add(menuItem);
-                        }
-                        menu.setOnMenuItemClickListener(item1 -> {
-                            SharedPreferences.Editor editor2 = SharedPreferencesHandler.sharedPreferences.edit();
-                            String currentPlaylist = SharedPreferencesHandler.sharedPreferences.getString("PLAYLIST_" + item1.getTitle(), "");
-                            if (Arrays.asList(currentPlaylist.split("\n")).contains(MusicPlayer.getCurrentPlayingSong().getTitle()))
-                                return true;
-                            if (currentPlaylist.isEmpty())
-                                editor2.putString("PLAYLIST_" + item1.getTitle(), MusicPlayer.getCurrentPlayingSong().getTitle());
-                            else {
-                                editor2.putString("PLAYLIST_" + item1.getTitle(), currentPlaylist + "\n" + MusicPlayer.getCurrentPlayingSong().getTitle());
-                            }
-                            editor2.apply();
-                            return true;
-                        });
-                        menu.show();
-                        break;
-                    }
-                    case R.id.song_delete: {
-                        Runnable callback = () -> {
-                            try {
-                                Files.delete(Paths.get(MusicPlayer.getCurrentPlayingSong().getLocation()));
-                                MainActivity.wholeSongList.remove(MusicPlayer.getCurrentPlayingSong());
-                                main.getMusicList().handleSongDeletion(MusicPlayer.getCurrentPlayingSong());
-                                main.handleNextSong(true);
-                            } catch (IOException e) {
-                                e.printStackTrace();
-                            }
-                        };
-                        new ConfirmPopup(getContext(), "Delete", "Are you sure you want to delete?", callback).show();
-                        break;
-                    }
+        if (progressBar != null) {
+            progressBar.setMax(PROGRESS_MAX);
+            progressBar.setOnSeekBarChangeListener(new CircularSeekBar.OnCircularSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(CircularSeekBar circularSeekBar, float progress, boolean fromUser) {
                 }
-                return true;
+
+                @Override
+                public void onStopTrackingTouch(CircularSeekBar seekBar) {
+                    userSeeking = false;
+                    playback.seekTo((int) (playback.getDuration() * (seekBar.getProgress() / PROGRESS_MAX)));
+                    updateProgress();
+                }
+
+                @Override
+                public void onStartTrackingTouch(CircularSeekBar seekBar) {
+                    userSeeking = true;
+                }
             });
-            popup.show();
-        });
-        favoriteButton.setOnClickListener(view -> {
-            if (favoriteButton.isActivated()) {
-                main.getPreferencesHandler().removeFromFavorites(MusicPlayer.getCurrentPlayingSong().getTitle());
-                favoriteButton.setActivated(false);
-            } else {
-                main.getPreferencesHandler().addToFavorites(MusicPlayer.getCurrentPlayingSong().getTitle());
-                MusicPlayer.getCurrentPlayingSong().setFavorited(true);
-                favoriteButton.setActivated(true);
+        }
+    }
+
+    @Override
+    public void updateProgress() {
+        if (progressBar == null || userSeeking) return;
+        int duration = playback.getDuration();
+        progressBar.setProgress(duration <= 0 ? 0f : PROGRESS_MAX * playback.getPosition() / duration);
+    }
+
+    @Override
+    public void onSongChanged(MusicItem song) {
+        if (view == null) return;
+        if (song == null) {
+            songNameView.setText("");
+            songDescView.setText("");
+            songLocView.setText("");
+            favoriteButton.setActivated(false);
+            return;
+        }
+        songNameView.setText(song.getTitle());
+        songDescView.setText(song.getDesc());
+        songLocView.setText(song.getLocationFolder());
+        favoriteButton.setActivated(preferences.isFavorite(song));
+        updateProgress();
+    }
+
+    @Override
+    public void onPlayStateChanged(boolean playing) {
+        if (view == null) return;
+        btnPause.setBackgroundResource(playing ? R.drawable.ic_baseline_pause_24 : R.drawable.ic_baseline_play_arrow_24);
+        if (playing) {
+            progressUpdater.start();
+        } else {
+            progressUpdater.stop();
+            updateProgress();
+        }
+    }
+
+    @Override
+    public void onModesChanged(boolean shuffleOn, ReplayValues replayMode) {
+        if (view == null) return;
+        shuffle.setActivated(shuffleOn);
+        // replay_selector: activated = repeat all, selected = repeat one, neither = off
+        replay.setActivated(replayMode == ReplayValues.ALL);
+        replay.setSelected(replayMode == ReplayValues.ONE);
+        int description;
+        switch (replayMode) {
+            case OFF: description = R.string.repeat_off; break;
+            case ONE: description = R.string.repeat_one; break;
+            default: description = R.string.repeat_all; break;
+        }
+        replay.setContentDescription(getString(description));
+    }
+
+    private void showMenu(View anchor) {
+        MusicItem song = playback.getCurrentSong();
+        if (song == null) return;
+        PopupMenu popup = new PopupMenu(requireContext(), anchor);
+        popup.inflate(R.menu.detailed_menu);
+        popup.setOnMenuItemClickListener(item -> {
+            int itemId = item.getItemId();
+            if (itemId == R.id.addtoplaylist) {
+                showPlaylistMenu(song, anchor);
+            } else if (itemId == R.id.song_delete) {
+                new ConfirmPopup(requireContext(), getString(R.string.delete), getString(R.string.delete_confirm_message), () -> {
+                    // Skip the song first, while its position in the playing list is still known
+                    playback.onSongDeleted(song);
+                    if (!library.delete(song)) {
+                        Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
             }
-            favoriteButton.setActivated(favoriteButton.isActivated());
+            return true;
         });
-        BtnNext.setOnClickListener(view -> main.handleNextSong(true));
-        BtnPrev.setOnClickListener(view -> main.handlePrevSong(true));
-        BtnPause.setOnClickListener(view -> main.handlePause());
+        popup.show();
+    }
+
+    private void showPlaylistMenu(MusicItem song, View anchor) {
+        List<String> playlists = preferences.getPlaylists();
+        if (playlists.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.no_playlists, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        for (int i = 0; i < playlists.size(); i++) {
+            String playlist = playlists.get(i);
+            MenuItem menuItem = menu.getMenu().add(Menu.NONE, i, i, playlist);
+            menuItem.setCheckable(true);
+            menuItem.setChecked(preferences.isInPlaylist(playlist, song));
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            preferences.setInPlaylist(playlists.get(item.getItemId()), song, !item.isChecked());
+            return true;
+        });
+        menu.show();
     }
 }

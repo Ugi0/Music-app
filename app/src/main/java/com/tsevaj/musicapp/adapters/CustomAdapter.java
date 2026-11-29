@@ -2,210 +2,202 @@ package com.tsevaj.musicapp.adapters;
 
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.tsevaj.musicapp.MainActivity;
+import com.tsevaj.musicapp.MusicApplication;
 import com.tsevaj.musicapp.R;
 import com.tsevaj.musicapp.fragments.uielements.ConfirmPopup;
+import com.tsevaj.musicapp.fragments.uielements.RefreshableFragment;
+import com.tsevaj.musicapp.services.playback.PlaybackController;
 import com.tsevaj.musicapp.utils.ApplicationConfig;
 import com.tsevaj.musicapp.utils.SharedPreferencesHandler;
-import com.tsevaj.musicapp.utils.files.MusicGetter;
-import com.tsevaj.musicapp.utils.MusicPlayer;
 import com.tsevaj.musicapp.utils.data.MusicItem;
+import com.tsevaj.musicapp.utils.data.SortValue;
+import com.tsevaj.musicapp.utils.enums.MusicListType;
+import com.tsevaj.musicapp.utils.files.MusicLibrary;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
-import lombok.Getter;
-
 public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder> {
+    /** Color of the playing song when following songs are chosen from the whole library */
+    private static final int WHOLE_LIST_COLOR = Color.parseColor("#2A0B35");
+    /** Color of the playing song when following songs are chosen from the visible list */
+    private static final int VISIBLE_LIST_COLOR = Color.parseColor("#DC143C");
 
-    @Getter
-    private final List<MusicItem> list;
     private final MainActivity main;
+    private final RefreshableFragment fragment;
+    private final PlaybackController playback;
+    private final SharedPreferencesHandler preferences;
     private final ApplicationConfig config;
-    private ViewHolder last;
+    private final MusicLibrary library;
+    private List<MusicItem> songs = new ArrayList<>();
 
-    private static final String useWholeListColor = "#2A0B35";
-    private static final String useVisibleListColor = "#DC143C";
-
-    public CustomAdapter(List<MusicItem> list, MainActivity main) {
-        this.list = list;
+    public CustomAdapter(MainActivity main, RefreshableFragment fragment) {
         this.main = main;
-        this.config = main.getConfig();
+        this.fragment = fragment;
+        MusicApplication app = MusicApplication.get(main);
+        this.playback = app.getPlayback();
+        this.preferences = app.getPreferences();
+        this.config = app.getConfig();
+        this.library = app.getLibrary();
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    public void setSongs(List<MusicItem> songs) {
+        this.songs = new ArrayList<>(songs);
+        notifyDataSetChanged();
+    }
+
+    public List<MusicItem> getSongs() {
+        return Collections.unmodifiableList(songs);
     }
 
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View v = LayoutInflater.from(main.getApplicationContext())
-                .inflate(R.layout.songlist_item, parent, false);
+        View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.songlist_item, parent, false);
         return new ViewHolder(v);
     }
 
-    @SuppressLint({"ResourceType", "NotifyDataSetChanged"})
     @Override
-    public void onBindViewHolder(@NonNull ViewHolder holder, @SuppressLint("RecyclerView") int position) {
-        MusicItem song = list.get(position);
-        String colorToUse = main.getMusicList().getWholeListValue() ? useWholeListColor : useVisibleListColor;
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        MusicItem song = songs.get(position);
         holder.textViewHead.setText(song.getTitle());
         holder.textViewDesc.setText(song.getDesc());
-        //TODO If the fragment is changed, we want a different behaviour
-        // -> Change the list that songs are chosen from
-        if (song.getHash().equals(MusicPlayer.getCurrentSongHash())) {
-            holder.textViewHead.setTextColor(Color.parseColor(colorToUse));
-            holder.textViewDesc.setTextColor(Color.parseColor(colorToUse));
+        if (song.equals(playback.getCurrentSong())) {
+            holder.setColor(playback.isUsingWholeList() ? WHOLE_LIST_COLOR : VISIBLE_LIST_COLOR);
+        } else {
+            holder.setColor(config.getTextColorInt());
         }
-        else {
-            holder.textViewHead.setTextColor(Color.parseColor(config.getTextColor()));
-            holder.textViewDesc.setTextColor(Color.parseColor(config.getTextColor()));
-        }
-        holder.itemView.setOnClickListener(view -> {
-            if (song.getHash().equals(MusicPlayer.getCurrentSongHash())) {
-                //Handle clicking the same song again
-                main.getMusicList().setWholeListValue(!main.getMusicList().getWholeListValue());
-                return;
+
+        holder.itemView.setOnClickListener(v -> {
+            if (song.equals(playback.getCurrentSong())) {
+                // Clicking the playing song switches between choosing the next songs from this list or the whole library
+                playback.setUseWholeList(!playback.isUsingWholeList());
+                int adapterPosition = holder.getBindingAdapterPosition();
+                if (adapterPosition != RecyclerView.NO_POSITION) notifyItemChanged(adapterPosition);
+            } else {
+                playback.play(song, songs);
             }
-            main.handleSongChange(song);
-            if (last != null) {
-                last.setColor(Color.parseColor(config.getTextColor()));
-            }
-            holder.setColor(Color.parseColor(colorToUse));
-            last = holder;
         });
-        holder.buttonViewOption.setOnClickListener(view -> {
-            PopupMenu popup = new PopupMenu(main.getApplicationContext(), holder.buttonViewOption);
-            popup.inflate(R.menu.popup_menu);
-            //if (playlist.contains("PLAYLIST")) popup.getMenu().getItem(2).setTitle("Remove from playlist");
-            if (main.getPreferencesHandler().getFavorites().contains(song)) popup.getMenu().getItem(0).setTitle("Remove from favorites");
-            popup.setOnMenuItemClickListener(item -> {
-                int itemId = item.getItemId();
-                if (itemId == R.id.addtofavorites) {
-                    SharedPreferences.Editor editor = SharedPreferencesHandler.sharedPreferences.edit();
-                    String favorites = SharedPreferencesHandler.sharedPreferences.getString("FAVORITES", "");
-                    /*if (Arrays.asList(favorites.split("\n")).contains(song.getTitle()) && MainActivity.currentFragment.getClass().equals(FavoritesFragment.class)) {
-                        ArrayList<String> li = new ArrayList<>(Arrays.asList(favorites.split("\n")));
-                        li.remove(song.getTitle());b
-                        int ind = 0;
-                        editor.putString("FAVORITES", String.join("\n", li));
-                        editor.apply();
-                        for (int i = 0; i < getList().size(); i++) {
-                            MusicItem listItem = getList().get(i);
-                            if (listItem.getTitle().equals(song.getTitle())) {
-                                ind = i;
-                                break;
-                            }
-                        }
-                        song.setFavorited(true);
-                        removeFromList(ind);
-                        notifyItemRemoved(ind);
-                        return false;
-                    }*/
-                    if (main.getPreferencesHandler().getFavorites().contains(song)) {
-                        ArrayList<String> li = new ArrayList<>(Arrays.asList(favorites.split("\n")));
-                        li.remove(song.getTitle());
-                        int ind = 0;
-                        editor.putString("FAVORITES", String.join("\n", li));
-                        editor.apply();
-                        for (int i = 0; i < getList().size(); i++) {
-                            MusicItem listItem = getList().get(i);
-                            if (listItem.getTitle().equals(song.getTitle())) {
-                                ind = i;
-                                break;
-                            }
-                        }
-                        removeFromList(ind);
-                        return false;
-                    }
-                    else {
-                        editor.putString("FAVORITES", favorites + "\n" + song.getTitle());
-                        editor.apply();
-                    }
-                } else if (itemId == R.id.addtoqueue) {
-                    //TODO Handle adding song to queue
-                    //player.setNext(song);
-                } else if (itemId == R.id.addtoplaylist) {
-                    PopupMenu menu = new PopupMenu(main.getApplicationContext(), view);
-                    for (String menuItem : main.getPreferencesHandler().getPlayLists()) {
-                        MenuItem tmp = menu.getMenu().add(menuItem);
-                        //TODO either make menu items checkable or show which playlist item is in
-                    }
-                    menu.setOnMenuItemClickListener(item1 -> {
-                        if (main.getPreferencesHandler().songInPlayList(String.valueOf(item1.getTitle()), song)) {
-                            main.getPreferencesHandler().removeFromFavorites(song.getHash());
-                        } else {
-                            main.getPreferencesHandler().addToFavorites(song.getHash());
-                        }
-                        return true;
-                    });
-                    menu.show();
-                } else if (itemId == R.id.song_delete) {
-                    Runnable callback = () -> {
-                        try {
-                            Files.delete(Paths.get(song.getLocation()));
-                            MainActivity.wholeSongList.remove(song);
-                            list.remove(position);
-                            //TODO Make sure deleted song is deleted from references everywhere
-                            //main.PrevAndNextSongs.removeFromPrev(song);
-                            notifyDataSetChanged();
-                        } catch (IOException e) {
-                            e.printStackTrace();
-                        }
-                    };
-                    new ConfirmPopup(main.getApplicationContext(), "Delete", "Are you sure you want to delete?", callback).show();
-                } else if (itemId == R.id.song_properties) {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(main.getApplicationContext());
-                    builder.setTitle("Song properties")
-                            .setMessage(String.format(
-                                      "Song name: %s\n\n"
-                                    + "Artist name: %s\n\n"
-                                    + "Song duration: %s\n\n"
-                                    + "Song location: %s\n\n"
-                                    + "File size: %s\n\n"
-                                    + "File type: %s\n\n"
-                                    + "Modified date: %s",
-                                    song.getTitle(), song.getArtist(), MusicGetter.milliSecondsToTime(song.getDuration()),
-                                    song.getLocation(), song.getCurrentSize(), song.getType(), song.getDateModified()
-                            ))
-                            .setNegativeButton("Back", (dialogInterface, i) -> {
-                                //close dialog
-                            });
-                    builder.create().show();
+        holder.buttonViewOption.setOnClickListener(v -> showOptions(song, holder.buttonViewOption));
+    }
+
+    private void showOptions(MusicItem song, View anchor) {
+        SortValue listType = fragment.getListType();
+        boolean inPlaylistView = listType.getSortOption() == MusicListType.PLAYLIST;
+        boolean favorite = preferences.isFavorite(song);
+
+        PopupMenu popup = new PopupMenu(main, anchor);
+        popup.inflate(R.menu.popup_menu);
+        Menu menu = popup.getMenu();
+        if (favorite) menu.findItem(R.id.addtofavorites).setTitle(R.string.remove_from_favorites);
+        if (inPlaylistView) menu.findItem(R.id.addtoplaylist).setTitle(R.string.remove_from_playlist);
+
+        popup.setOnMenuItemClickListener(item -> {
+            int itemId = item.getItemId();
+            if (itemId == R.id.addtofavorites) {
+                preferences.setFavorite(song, !favorite);
+                if (favorite && listType.getSortOption() == MusicListType.FAVORITES) {
+                    removeSong(song);
                 }
-                return false;
-            });
-            popup.show();
+            } else if (itemId == R.id.addtoqueue) {
+                playback.addToQueue(song);
+                Toast.makeText(main, R.string.added_to_queue, Toast.LENGTH_SHORT).show();
+            } else if (itemId == R.id.addtoplaylist) {
+                if (inPlaylistView) {
+                    preferences.setInPlaylist(listType.getData(), song, false);
+                    removeSong(song);
+                } else {
+                    showPlaylistMenu(song, anchor);
+                }
+            } else if (itemId == R.id.song_delete) {
+                new ConfirmPopup(main, main.getString(R.string.delete), main.getString(R.string.delete_confirm_message),
+                        () -> deleteSong(song)).show();
+            } else if (itemId == R.id.song_properties) {
+                showProperties(song);
+            }
+            return true;
         });
+        popup.show();
+    }
+
+    /** Lists the playlists with a check mark on the ones the song is in; tapping toggles membership */
+    private void showPlaylistMenu(MusicItem song, View anchor) {
+        List<String> playlists = preferences.getPlaylists();
+        if (playlists.isEmpty()) {
+            Toast.makeText(main, R.string.no_playlists, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PopupMenu menu = new PopupMenu(main, anchor);
+        for (int i = 0; i < playlists.size(); i++) {
+            String playlist = playlists.get(i);
+            MenuItem menuItem = menu.getMenu().add(Menu.NONE, i, i, playlist);
+            menuItem.setCheckable(true);
+            menuItem.setChecked(preferences.isInPlaylist(playlist, song));
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            String playlist = playlists.get(item.getItemId());
+            preferences.setInPlaylist(playlist, song, !item.isChecked());
+            return true;
+        });
+        menu.show();
+    }
+
+    private void deleteSong(MusicItem song) {
+        // Skip the song first, while its position in the playing list is still known
+        playback.onSongDeleted(song);
+        if (!library.delete(song)) {
+            Toast.makeText(main, R.string.delete_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        removeSong(song);
+    }
+
+    private void removeSong(MusicItem song) {
+        int index = songs.indexOf(song);
+        if (index >= 0) {
+            songs.remove(index);
+            notifyItemRemoved(index);
+        }
+    }
+
+    private void showProperties(MusicItem song) {
+        new AlertDialog.Builder(main)
+                .setTitle(R.string.song_properties)
+                .setMessage(main.getString(R.string.song_properties_message,
+                        song.getTitle(), song.getArtist(), MusicItem.formatTime(song.getDuration()),
+                        song.getLocation(), song.getCurrentSize(), song.getType(), song.getDateModifiedString()))
+                .setNegativeButton(R.string.back, null)
+                .show();
     }
 
     @Override
     public int getItemCount() {
-        return list.size();
+        return songs.size();
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
-
         private final TextView textViewHead;
         private final TextView textViewDesc;
         private final TextView buttonViewOption;
 
         public ViewHolder(View itemView) {
             super(itemView);
-
             textViewHead = itemView.findViewById(R.id.textViewHead);
             textViewDesc = itemView.findViewById(R.id.textViewDesc);
             buttonViewOption = itemView.findViewById(R.id.textViewOptions);
@@ -216,9 +208,4 @@ public class CustomAdapter extends RecyclerView.Adapter<CustomAdapter.ViewHolder
             textViewDesc.setTextColor(color);
         }
     }
-
-    public void removeFromList(int ind) {
-        this.list.remove(ind);
-    }
-
 }

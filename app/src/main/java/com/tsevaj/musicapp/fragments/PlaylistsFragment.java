@@ -1,38 +1,48 @@
 package com.tsevaj.musicapp.fragments;
 
 import android.os.Bundle;
-import android.view.ContextMenu;
 import android.view.LayoutInflater;
-import android.view.MenuInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
-import com.tsevaj.musicapp.fragments.uielements.MusicFragment;
 import com.tsevaj.musicapp.R;
+import com.tsevaj.musicapp.adapters.PlayListsAdapter;
+import com.tsevaj.musicapp.fragments.uielements.MusicFragment;
 
 public class PlaylistsFragment extends MusicFragment {
+    private PlayListsAdapter adapter;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        super.onCreateView(inflater, container);
-        RecyclerView recyclerView = view.findViewById(R.id.recyclerView);
-        recyclerView.setHasFixedSize(true);
-        recyclerView.setLayoutManager(new LinearLayoutManager(requireActivity()));
+        View root = createFrame(inflater, container, R.layout.library_fragment);
+        getApp().getConfig().applyBackground(view);
 
-        //MusicGetter.playlistView(recyclerView, getActivity(), player, requireActivity(), this);
-        return view;
+        RecyclerView recyclerView = view.findViewById(R.id.recyclerView);
+        LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
+        recyclerView.setLayoutManager(layoutManager);
+        recyclerView.addItemDecoration(new DividerItemDecoration(requireContext(), layoutManager.getOrientation()));
+        adapter = new PlayListsAdapter(main);
+        recyclerView.setAdapter(adapter);
+
+        SwipeRefreshLayout swipeRefreshLayout = view.findViewById(R.id.swipe_refresh);
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            adapter.reload();
+            swipeRefreshLayout.setRefreshing(false);
+        });
+        return root;
     }
 
     @Override
-    public void onCreateContextMenu(@NonNull ContextMenu menu, @NonNull View v, @Nullable ContextMenu.ContextMenuInfo menuInfo) {
-        super.onCreateContextMenu(menu, v, menuInfo);
-        MenuInflater inflater = requireActivity().getMenuInflater();
-        inflater.inflate(R.menu.popup_menu, menu);
+    public void onDestroyView() {
+        adapter = null;
+        super.onDestroyView();
     }
 }
