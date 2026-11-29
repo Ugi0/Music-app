@@ -17,7 +17,6 @@
         android:requestLegacyExternalStorage="true"
         android:label="@string/app_name"
         android:name=".MusicApplication"
-        tools:replace="android:icon"
         android:roundIcon="@mipmap/app_icon_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MusicApp">

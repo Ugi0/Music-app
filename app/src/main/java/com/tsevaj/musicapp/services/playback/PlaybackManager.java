@@ -84,33 +84,7 @@ public class PlaybackManager implements PlaybackController, MusicPlayer.Callback
         }
     };
 
-    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
-        switch (change) {
-            case AudioManager.AUDIOFOCUS_GAIN:
-                player.setVolume(1f);
-                if (pausedByFocusLoss) {
-                    pausedByFocusLoss = false;
-                    player.play();
-                    onPlayStateMaybeChanged();
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                player.setVolume(DUCK_VOLUME);
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                if (player.isPlayingOrLoading()) {
-                    player.pause();
-                    pausedByFocusLoss = true;
-                    onPlayStateMaybeChanged();
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS:
-                pause();
-                break;
-            default:
-                break;
-        }
-    };
+    private final AudioManager.OnAudioFocusChangeListener focusListener = this::onAudioFocusChange;
 
     public PlaybackManager(Context context, SharedPreferencesHandler preferences, MusicLibrary library) {
         this.context = context.getApplicationContext();
@@ -493,6 +467,34 @@ public class PlaybackManager implements PlaybackController, MusicPlayer.Callback
         if (noisyReceiverRegistered) {
             context.unregisterReceiver(noisyReceiver);
             noisyReceiverRegistered = false;
+        }
+    }
+
+    private void onAudioFocusChange(int change) {
+        switch (change) {
+            case AudioManager.AUDIOFOCUS_GAIN:
+                player.setVolume(1f);
+                if (pausedByFocusLoss) {
+                    pausedByFocusLoss = false;
+                    player.play();
+                    onPlayStateMaybeChanged();
+                }
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                player.setVolume(DUCK_VOLUME);
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                if (player.isPlayingOrLoading()) {
+                    player.pause();
+                    pausedByFocusLoss = true;
+                    onPlayStateMaybeChanged();
+                }
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS:
+                pause();
+                break;
+            default:
+                break;
         }
     }
 

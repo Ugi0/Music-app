@@ -23,13 +23,17 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
     namespace 'com.tsevaj.musicapp'
 }
 
 dependencies {
+    // Some libraries are written in Kotlin and pull in different kotlin-stdlib versions.
+    // The BOM aligns them all; without it the old jdk7/jdk8 artifacts duplicate classes.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.10')
+
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.core:core:1.10.0'
     implementation 'androidx.media:media:1.6.0'

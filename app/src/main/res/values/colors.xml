@@ -11,4 +11,6 @@
     <color name="icon_color">#BA0000</color>
     <color name="divider_color">#414141</color>
     <color name="text_on_background">#0000FF</color>
+    <!-- Progress ring color, previously provided by the SeekArc library -->
+    <color name="default_blue_light">#FF33B5E5</color>
 </resources>
