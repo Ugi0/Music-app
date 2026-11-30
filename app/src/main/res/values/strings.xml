@@ -32,7 +32,7 @@
     <string name="songs_folder">Song folder</string>
     <string name="name_of_the_folder">Name of the folder</string>
     <string name="song_minimum_length">Song minimum length</string>
-    <string name="color_rbg">#FFFFFF</string>
+    <string name="color_rbg">#AE27FF</string>
     <string name="text_color">Text color</string>
     <string name="_8942">⋮</string>
     <string name="a_bar_to_show_music_progress">A bar to show music progress</string>

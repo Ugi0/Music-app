@@ -31,7 +31,7 @@ public class ApplicationConfig {
     private static final String TAG = "ApplicationConfig";
     private static final String KEY_TEXT_COLOR = "THEME_COLOR";
     private static final String KEY_DARK_MODE = "DARK_MODE";
-    private static final String DEFAULT_TEXT_COLOR = "#FFFFFF";
+    private static final String DEFAULT_TEXT_COLOR = "#AE27FF";
     private static final String BACKGROUND_FILE_NAME = "background";
 
     private final Context context;
@@ -61,7 +61,9 @@ public class ApplicationConfig {
     }
 
     public static boolean isValidColor(String color) {
-        if (color == null) return false;
+        // Color.parseColor throws StringIndexOutOfBoundsException (not IllegalArgumentException)
+        // for an empty string, e.g. when the user clears the color text box
+        if (color == null || color.isEmpty()) return false;
         try {
             Color.parseColor(color);
             return true;

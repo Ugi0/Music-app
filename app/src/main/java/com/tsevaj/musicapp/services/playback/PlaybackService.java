@@ -63,23 +63,28 @@ public class PlaybackService extends Service implements PlaybackListener {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_DISMISS.equals(action)) {
+            // The notification was swiped away (only possible while paused). This intent comes
+            // from startService(), not startForegroundService(), so there's no need to go to the
+            // foreground first; doing so would just re-post the notification the user dismissed.
+            playback.pause();
+            stopSelfIfIdle(true);
+            return START_NOT_STICKY;
+        }
+
         // The service may have been started with startForegroundService(), so startForeground()
         // must always be called, even if playback is paused by now.
         goForeground();
         // Registered only after startForeground() so a stop event can't stop the service before it
         playback.addListener(this);
 
-        String action = intent == null ? null : intent.getAction();
         if (ACTION_PLAY_PAUSE.equals(action)) {
             playback.togglePlayPause();
         } else if (ACTION_NEXT.equals(action)) {
             playback.next();
         } else if (ACTION_PREVIOUS.equals(action)) {
             playback.previous();
-        } else if (ACTION_DISMISS.equals(action)) {
-            playback.pause();
-            stopSelfIfIdle(true);
-            return START_NOT_STICKY;
         }
         updateNotification();
         return START_NOT_STICKY;
